@@ -107,11 +107,15 @@ class Project(unittest.TestCase):
         self.put(CHARTER, self.charter.replace("## 核心信条", "## 口号"))
         self.validate("缺少核心信条")
 
-    def test_each_tenet_has_both_sides(self):
-        for item in ("保证质量", "原则：优先，接受性能损失", "原则：优先一致性，接受。", "原则：优先一致性，放弃 TBD"):
+    def test_tenet_wording_is_not_a_gate(self):
+        for item in ("宁可延迟展示，也不猜测结果。", "放弃本地推断，换取各端一致。", "结果只认服务端，断网时显示上次快照。"):
             with self.subTest(item=item):
                 self.put(CHARTER, re.sub(r"^3\. .*", f"3. {item}", self.charter, flags=re.M))
-                self.validate("取舍", strict=False)
+                self.assertIn("0 个错误，0 个警告", self.validate())
+        self.put(CHARTER, re.sub(r"^3\. .*", "3. 保证质量", self.charter, flags=re.M))
+        self.assertIn("取舍", self.validate())
+        self.put(CHARTER, re.sub(r"^3\. .*", "3. TODO", self.charter, flags=re.M))
+        self.validate("信条内容", strict=False)
 
     def test_empty_history_is_valid_but_table_required(self):
         empty = re.sub(r"^\| (编号与状态|原设计设想|真实代价|现行红线) .*\n", "", self.charter, flags=re.M)
@@ -180,7 +184,7 @@ class Project(unittest.TestCase):
 class Distribution(unittest.TestCase):
     def test_metadata_and_assets(self):
         skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn('version: "1.0.0"', skill)
+        self.assertIn('version: "1.0.1"', skill)
         self.assertIn("publisher: antu58", skill)
         self.assertTrue(70 <= len(skill.splitlines()) <= 95)
         charter = (ASSETS / CHARTER).read_text(encoding="utf-8")
@@ -194,7 +198,7 @@ class Distribution(unittest.TestCase):
         for platform in ("claude", "codex"):
             manifest = json.loads((PLUGIN / f".{platform}-plugin/plugin.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["name"], SKILL.name)
-            self.assertEqual(manifest["version"], "1.0.0")
+            self.assertEqual(manifest["version"], "1.0.1")
             self.assertEqual(manifest["author"]["name"], "antu58")
             self.assertEqual(PLUGIN / manifest["skills"] / manifest["name"], SKILL)
 

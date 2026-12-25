@@ -46,7 +46,7 @@ SKILL_DIR="$HOME/.codex/skills/engineering-arch"
 python3 "${SKILL_DIR:?}/scripts/validate_arch.py" --strict
 ```
 
-只读检查触发指引、产品目标、信条取舍、错题字段与重号，以及 `ARCHITECTURE.md` 和 `arch/` 下 Markdown 文档的相对链接与标题锚点。沿用模板的二级标题、单行列表和两列表格。根架构页超过 150 行警告，超过 220 行报错。默认仅错误失败，`--strict` 下警告也失败。结构校验不能证明数据真的被使用。
+只读检查触发指引、产品目标、信条列表、错题字段与重号，以及 `ARCHITECTURE.md` 和 `arch/` 下 Markdown 文档的相对链接与标题锚点。沿用模板的二级标题、单行列表和两列表格。根架构页超过 150 行警告，超过 220 行报错。默认仅错误失败，`--strict` 下警告也失败。信条取舍的措辞仅作提示，不阻断严格校验。结构通过不代表取舍合理或数据真的被使用。
 
 在**本 Skill 仓库根目录**验证模板和校验器：
 

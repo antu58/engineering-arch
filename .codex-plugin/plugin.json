@@ -1,6 +1,6 @@
 {
   "name": "engineering-arch",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Architecture governance with project tenets, producer-consumer audits, one-way door reviews and lessons from superseded or avoided decisions.",
   "author": {
     "name": "antu58",
