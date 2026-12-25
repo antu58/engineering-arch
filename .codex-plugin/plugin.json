@@ -1,0 +1,27 @@
+{
+  "name": "engineering-arch",
+  "version": "1.0.0",
+  "description": "Architecture governance with project tenets, producer-consumer audits, one-way door reviews and lessons from superseded or avoided decisions.",
+  "author": {
+    "name": "antu58",
+    "url": "https://github.com/antu58"
+  },
+  "homepage": "https://github.com/antu58/engineering-arch",
+  "repository": "https://github.com/antu58/engineering-arch",
+  "license": "MIT",
+  "keywords": ["architecture", "tenets", "data-flow", "review", "adr", "refactoring", "simplification"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "工程架构",
+    "shortDescription": "核查数据生产与消费链路，明确架构取舍，用一页纸记录项目信条和已推翻的决策",
+    "longDescription": "维护 ARCHITECTURE.md 的产品目标、核心信条与架构错题本。按七条铁律核查生产与消费链路，对照原生能力评审不可逆改动，明确失败、取消与版本兼容语义。",
+    "developerName": "antu58",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://github.com/antu58/engineering-arch",
+    "defaultPrompt": [
+      "使用 $engineering-arch 初始化项目架构入口，提炼带取舍的信条与有证据的架构错题。",
+      "使用 $engineering-arch 只读核查数据的生产者、权威来源和各端消费者，列出证据、冲突及最小修正方案。"
+    ]
+  }
+}

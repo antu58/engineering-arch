@@ -1,0 +1,22 @@
+{
+  "name": "engineering-arch",
+  "version": "1.0.0",
+  "description": "Architecture governance with project tenets, producer-consumer audits, one-way door reviews and lessons from superseded or avoided decisions.",
+  "author": {
+    "name": "antu58",
+    "url": "https://github.com/antu58"
+  },
+  "homepage": "https://github.com/antu58/engineering-arch",
+  "repository": "https://github.com/antu58/engineering-arch",
+  "license": "MIT",
+  "keywords": [
+    "architecture",
+    "tenets",
+    "data-flow",
+    "review",
+    "adr",
+    "refactoring",
+    "simplification"
+  ],
+  "skills": "./skills/"
+}
