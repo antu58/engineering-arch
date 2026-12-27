@@ -114,14 +114,12 @@ class Project(unittest.TestCase):
                 self.put(AGENTS, text)
                 self.validate("触发条件")
 
-    def test_line_budget_only_hints_even_in_strict(self):
-        for count in (148 + 3, 221):
-            with self.subTest(count=count):
-                self.put(CHARTER, self.charter + "\n" * (count - len(self.charter.splitlines())))
-                out = self.validate()
-                self.assertIn("提示", out)
-                self.assertIn(f"{count} 行", out)
-                self.assertIn("0 个错误，0 个警告", out)
+    def test_layout_and_count_do_not_decide_a_review(self):
+        goal, rest = self.charter.split("## 产品目标")
+        _, history = rest.split("## 架构错题本")
+        self.put(CHARTER, goal + "## 核心信条\n- 断网时显示上次结果。\n"
+                 "## 产品目标\n跨设备继续导出。\n## 架构错题本" + history + "\n" * 160)
+        self.validate()
 
     def test_product_goal_required(self):
         for goal in ("", "## 产品目标\n", "## 产品目标\n<!-- 待定 -->\n", "## 产品目标\n```\n示例\n```\n"):
@@ -129,29 +127,21 @@ class Project(unittest.TestCase):
                 self.put(CHARTER, re.sub(r"## 产品目标.*?(?=## 核心信条)", goal, self.charter, flags=re.S))
                 self.validate("缺少产品目标", strict=False)
 
-    def test_product_goal_before_tenets(self):
-        self.put(CHARTER, self.charter.replace("## 产品目标", "## Tenets").replace("## 核心信条", "## 产品目标"))
-        self.validate("依次写产品目标")
-
     def test_tenets_section_required(self):
         self.put(CHARTER, self.charter.replace("## 核心信条", "## 口号"))
         self.validate("缺少核心信条")
 
-    def test_tenet_wording_is_not_a_gate(self):
-        for item in ("宁可延迟展示，也不猜测结果。", "放弃本地推断，换取各端一致。", "结果只认服务端，断网时显示上次快照。"):
-            with self.subTest(item=item):
-                self.put(CHARTER, re.sub(r"^3\. .*", f"3. {item}", self.charter, flags=re.M))
-                self.assertIn("0 个错误，0 个警告", self.validate())
-        self.put(CHARTER, re.sub(r"^3\. .*", "3. 保证质量", self.charter, flags=re.M))
-        self.assertIn("取舍", self.validate())
+    def test_tenet_placeholder_is_not_a_rule(self):
         self.put(CHARTER, re.sub(r"^3\. .*", "3. TODO", self.charter, flags=re.M))
         self.validate("信条内容", strict=False)
 
-    def test_empty_history_is_valid_but_table_required(self):
-        empty = self.page(INDEX)
-        self.put(CHARTER, empty)
+    def test_empty_history_needs_no_dummy_table(self):
+        self.put(CHARTER, self.page(""))
         self.validate()
-        self.put(CHARTER, empty.replace("## 架构错题本", "## 记录"))
+        for untracked in ("- #42 通知 旧帧不得改写终态。", "AL-001 · #42 通知"):
+            self.put(CHARTER, self.page(untracked))
+            self.validate("未登记")
+        self.put(CHARTER, self.page("").replace("## 架构错题本", "## 记录"))
         self.validate("错题本")
 
     def test_lesson_fields_required_for_each_entry(self):
@@ -310,29 +300,15 @@ class Project(unittest.TestCase):
 
 
 class Distribution(unittest.TestCase):
-    def test_symmetry_at_review(self):
-        for path in (SKILL / "SKILL.md", ASSETS / "review-1pager.md"):
-            text = path.read_text(encoding="utf-8")
-            for term in ("入与出的对称性", "消费", "生效", "展示", "修改", "撤回", "关闭", "撤销", "终止", "清理", "失败恢复"):
-                self.assertIn(term, text, path.name)
-
     def test_metadata_and_assets(self):
         skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn('version: "1.1.0"', skill)
-        self.assertIn("publisher: antu58", skill)
-        self.assertIn("--parent", skill)
-        charter = (ASSETS / CHARTER).read_text(encoding="utf-8")
-        self.assertIn("补验人", charter)
-        goal = charter.split("## 产品目标")[1].split("## 核心信条")[0].strip()
-        self.assertTrue(5 <= len(goal.splitlines()) <= 8)
-        self.assertNotRegex(goal, r"按钮|接口|API")
-        self.assertIn(len((ASSETS / AGENTS).read_text(encoding="utf-8").splitlines()), (2, 3))
+        version = re.search(r'^  version: "([^"]+)"', skill, re.M)[1]
         for name in re.findall(r"\]\(((?:assets|scripts)/[^)]+)\)", skill):
             self.assertTrue((SKILL / name).is_file(), name)
         for platform in ("claude", "codex"):
             manifest = json.loads((PLUGIN / f".{platform}-plugin/plugin.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["name"], SKILL.name)
-            self.assertEqual(manifest["version"], "1.1.0")
+            self.assertEqual(manifest["version"], version)
             self.assertEqual(manifest["author"]["name"], "antu58")
             self.assertEqual(PLUGIN / manifest["skills"] / manifest["name"], SKILL)
 

@@ -35,7 +35,7 @@ $engineering-arch 只读核查导出任务状态从写入到各端展示的链�
 $engineering-arch 获准初始化架构入口。保留已有规则，按现有决策提炼信条，未证实的历史不写入错题本。
 ```
 
-获准后仅补 [AGENTS.md 的两行指引](skills/engineering-arch/assets/AGENTS.md)，按[根页模板](skills/engineering-arch/assets/ARCHITECTURE.md)整理目标、核心取舍与当前红线。旧表可继续使用，新条目只写任务号、主题、红线与反例，合流才编号。无历史可留空表。重大取舍链接[评审稿](skills/engineering-arch/assets/review-1pager.md)或原决策。
+获准后仅补 [AGENTS.md 的两行指引](skills/engineering-arch/assets/AGENTS.md)，按[根页模板](skills/engineering-arch/assets/ARCHITECTURE.md)整理目标、核心取舍与当前红线。旧表可继续使用，新条目只写任务号、主题、红线与反例，合流才编号。无历史只留错题本标题。重大取舍链接[评审稿](skills/engineering-arch/assets/review-1pager.md)或原决策。
 
 ## 离线校验
 
@@ -46,7 +46,7 @@ SKILL_DIR="$HOME/.codex/skills/engineering-arch"
 python3 "${SKILL_DIR:?}/scripts/validate_arch.py" --strict
 ```
 
-只读检查触发指引、产品目标、信条、红线编号和本地链接。页长与取舍措辞仅提示。合流时加 `--parent <目标提交> --parent <分支提交>`（可重复），缺失、改号或改义需链接裁决，详见 [Skill](skills/engineering-arch/SKILL.md)。结构通过不能代替用例实跑。
+只读检查触发指引、产品目标、信条、红线编号和本地链接。不按篇幅、条数或措辞打分。合流时加 `--parent <目标提交> --parent <分支提交>`（可重复），缺失、改号或改义需链接裁决，详见 [Skill](skills/engineering-arch/SKILL.md)。结构通过不能代替用例实跑。
 
 在**本 Skill 仓库根目录**验证模板和校验器：
 

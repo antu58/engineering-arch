@@ -98,8 +98,6 @@ def parent_page(ref):
 class Audit:
     def __init__(self):
         self.errors = []
-        self.warnings = []
-        self.hints = []
         self.rules = {}
         self.proofs = {}
         self.decisions = set()
@@ -130,23 +128,20 @@ class Audit:
                 section = None
             elif section:
                 sections[section].append((num, line))
-        self.lessons(sections.get("错题本", []), historical)
+        if "错题本" not in sections:
+            self.errors.append("ARCHITECTURE.md：缺少架构错题本")
+        else:
+            self.lessons(sections["错题本"], historical)
         if historical:
             return
         if not any(meaningful(line) for _, line in sections.get("产品目标", [])):
-            self.errors.append("ARCHITECTURE.md：缺少产品目标章节或北极星承诺正文")
-        if len(sections) == 3 and list(sections) != ["产品目标", "核心信条", "错题本"]:
-            self.errors.append("ARCHITECTURE.md：依次写产品目标、核心信条、架构错题本")
+            self.errors.append("ARCHITECTURE.md：缺少产品目标正文")
         tenets = [(num, item[1]) for num, line in sections.get("核心信条", []) if (item := ITEM.match(line))]
         if not tenets:
             self.errors.append("ARCHITECTURE.md：缺少核心信条章节或列表")
-        elif not 5 <= len(tenets) <= 7:
-            self.warnings.append("ARCHITECTURE.md：建议保留 5–7 条核心信条")
         for num, item in tenets:
             if not meaningful(item):
                 self.errors.append(f"{CHARTER}:{num}：信条内容为空或仍是占位符")
-            elif not re.search(r"接受|放弃|宁可|宁愿|换取|代价|即使|而非|舍弃|承担", item):
-                self.hints.append(f"{CHARTER}:{num}：请确认信条写清了取舍和代价")
 
     def lessons(self, lines, historical):
         # 新条目一行即可。兼容旧字段表，其中 Superseded/Avoided 指旧设计，红线仍有效。
@@ -157,6 +152,8 @@ class Audit:
         divider = re.compile(r"\|\s*:?-+:?\s*\|\s*:?-+:?\s*\|?")
         for i, (num, line) in enumerate(lines):
             if not line.startswith("|"):
+                if re.match(r"(?:[-+*]\s+|\d+[.)]\s+)?[*`]*(?:AL-\d+|#\d+)(?:\s|$)", line):
+                    self.errors.append(f"{CHARTER}:{num}：错题未登记到速查表")
                 in_table = False
                 continue
             if divider.fullmatch(line):
@@ -203,8 +200,8 @@ class Audit:
                 elif key == "证据":
                     self.proofs[number] = value
         self.complete(fields)
-        if not header:
-            self.errors.append("ARCHITECTURE.md：缺少架构错题本两列速查表")
+        if not header and any(line.startswith("|") for _, line in lines):
+            self.errors.append("ARCHITECTURE.md：错题缺少两列表头")
 
     def complete(self, fields):
         if fields:
@@ -305,9 +302,6 @@ class Audit:
         text = path.read_text(encoding="utf-8-sig")
         lines = list(rows(text))
         if path == CHARTER:
-            count = len(text.splitlines())
-            if count > 150:
-                self.hints.append(f"{path}：{count} 行，按需索引历史，保留关键证据")
             self.charter(lines)
         self.links(path, lines)
 
@@ -332,7 +326,7 @@ class Audit:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--strict", action="store_true", help="警告也判失败")
+    parser.add_argument("--strict", action="store_true", help="兼容原命令，结构错误始终失败")
     parser.add_argument("--parent", action="append", default=[], metavar="REV",
                         help="合流时按父提交逐个核对现行红线，可重复指定")
     args = parser.parse_args()
@@ -341,11 +335,10 @@ def main():
         audit.project(args.parent)
     except (OSError, ValueError, RuntimeError) as exc:
         audit.errors.append(f"无法检查项目：{exc}")
-    for label, messages in (("错误", audit.errors), ("警告", audit.warnings), ("提示", audit.hints)):
-        for message in messages:
-            print(f"{label}：{message}")
-    print(f"汇总：{len(audit.errors)} 个错误，{len(audit.warnings)} 个警告")
-    return int(bool(audit.errors or (args.strict and audit.warnings)))
+    for message in audit.errors:
+        print(f"错误：{message}")
+    print(f"汇总：{len(audit.errors)} 个错误，0 个警告")
+    return int(bool(audit.errors))
 
 
 if __name__ == "__main__":
