@@ -17,6 +17,22 @@ CHARTER = "ARCHITECTURE.md"
 AGENTS = "AGENTS.md"
 
 
+LEGACY = """| 字段 | 决策 |
+| --- | --- |
+| 编号与状态 | AL-001 · Superseded |
+| 原设计设想 | 用通知决定任务状态。 |
+| 真实代价 | 旧帧覆盖新结果。 |
+| 现行红线 | 旧帧不得改写终态。 |
+| 编号与状态 | AL-002 · Avoided |
+| 原设计设想 | 取消时顺带删除。 |
+| 真实代价 | 可能误删。 |
+| 现行红线 | 删除另确认。 |
+"""
+INDEX = "| 任务与主题 | 现行红线与反例 |\n| --- | --- |\n"
+RULE = "| #42 通知 | 旧帧不得改写终态。[反例](tests/test_notify.py) |\n"
+OBS = "观察点：重放旧通知后终态不变；补验人：客户端负责人"
+
+
 class Project(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -38,8 +54,25 @@ class Project(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def validate(self, fail=None, strict=True, cwd=None):
+    def page(self, table):
+        start = self.charter.split("## 架构错题本")[0].replace("[评审触发条件](#评审触发条件)", "")
+        return start + "## 架构错题本\n\n" + table
+
+    def parent(self, table):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.root, env=self.env, text=True).strip()
+
+        self.put(CHARTER, self.page(table))
+        git("add", CHARTER)
+        git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "parent")
+        sha = git("rev-parse", "HEAD")
+        git("checkout", "-q", "--orphan", "branch-" + sha[:12])
+        return sha
+
+    def validate(self, fail=None, strict=True, cwd=None, parents=()):
         command = [sys.executable, SCRIPT] + (["--strict"] if strict else [])
+        for parent in parents:
+            command.extend(["--parent", parent])
         result = subprocess.run(command, cwd=cwd or self.root, env=self.env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output = result.stdout
@@ -81,17 +114,14 @@ class Project(unittest.TestCase):
                 self.put(AGENTS, text)
                 self.validate("触发条件")
 
-    def test_line_budget(self):
-        for count in (150, 151, 220, 221):
+    def test_line_budget_only_hints_even_in_strict(self):
+        for count in (148 + 3, 221):
             with self.subTest(count=count):
                 self.put(CHARTER, self.charter + "\n" * (count - len(self.charter.splitlines())))
-                if count == 150:
-                    self.validate()
-                elif count <= 220:
-                    self.assertIn("1 个警告", self.validate(strict=False))
-                    self.validate("150 行")
-                else:
-                    self.validate("220 行", strict=False)
+                out = self.validate()
+                self.assertIn("提示", out)
+                self.assertIn(f"{count} 行", out)
+                self.assertIn("0 个错误，0 个警告", out)
 
     def test_product_goal_required(self):
         for goal in ("", "## 产品目标\n", "## 产品目标\n<!-- 待定 -->\n", "## 产品目标\n```\n示例\n```\n"):
@@ -118,13 +148,14 @@ class Project(unittest.TestCase):
         self.validate("信条内容", strict=False)
 
     def test_empty_history_is_valid_but_table_required(self):
-        empty = re.sub(r"^\| (编号与状态|原设计设想|真实代价|现行红线) .*\n", "", self.charter, flags=re.M)
+        empty = self.page(INDEX)
         self.put(CHARTER, empty)
         self.validate()
         self.put(CHARTER, empty.replace("## 架构错题本", "## 记录"))
         self.validate("错题本")
 
     def test_lesson_fields_required_for_each_entry(self):
+        self.charter = self.page(LEGACY)
         for key in ("编号与状态", "原设计设想", "真实代价", "现行红线"):
             row = next(line for line in self.charter.splitlines() if line.startswith(f"| {key} |"))
             for replacement in ("", f"| {key} |   |", f"| {key} | TODO |"):
@@ -133,16 +164,113 @@ class Project(unittest.TestCase):
                     self.validate("错题", strict=False)
 
     def test_last_entry_and_duplicates(self):
+        self.charter = self.page(LEGACY + "### 评审触发条件\n")
         self.put(CHARTER, self.charter.replace("AL-002", "AL-001"))
         self.validate("重复编号 AL-001")
         self.put(CHARTER, self.charter.replace("### 评审触发条件", "| 编号与状态 | AL-003 · Avoided |\n### 评审触发条件"))
         self.validate("缺少原设计设想")
 
     def test_lesson_id_and_status(self):
+        self.charter = self.page(LEGACY)
         for value in ("AL-002", "Avoided", "AL-002 · Proposed", "AL-X · Superseded", "AL-002 · Avoided?"):
             with self.subTest(value=value):
                 self.put(CHARTER, self.charter.replace("AL-002 · Avoided", value))
                 self.validate("错题编号与状态")
+
+    def test_compact_requires_rule_and_real_evidence(self):
+        self.put(CHARTER, self.page(INDEX + RULE))
+        self.validate("链接目标不存在")
+        self.put("tests/test_notify.py", "def test_notify(): assert 1\n")
+        self.validate()
+        self.put("tests/fake.md", "note").chmod(0o755)
+        self.put("tests/empty.py", "   \n")
+        for bad in ("[反例](tests/fake.md)", "[反例](tests/empty.py)", "观察点：检查；补验人：待定。[反例](AGENTS.md)",
+                    "", "[反例](tests/)", "[反例](ARCHITECTURE.md)", "[反例](https://example.invalid/x)",
+                    "`[反例](tests/test_notify.py)`", "观察点：重放旧通知", "观察点：待定；补验人：TODO"):
+            with self.subTest(bad=bad):
+                self.put(CHARTER, self.page(INDEX + RULE.replace("[反例](tests/test_notify.py)", bad)))
+                self.validate("补验人", strict=False)
+        self.put(CHARTER, self.page(INDEX + RULE.replace("[反例](tests/test_notify.py)", OBS)))
+        self.validate()
+        self.put(CHARTER, self.page(INDEX + RULE.replace("旧帧不得改写终态。", "")))
+        self.validate("红线")
+
+    def test_mixed_ids_and_nested_duplicates(self):
+        row = RULE.replace("[反例](tests/test_notify.py)", OBS)
+        for extra, error in ((row.replace("#42", "AL-001 · #42"), "重复编号 AL-001"),
+                             (row * 2, "重复主题")):
+            self.put(CHARTER, self.page(LEGACY + "\n### 新增\n" + INDEX + extra))
+            self.validate(error)
+
+    def test_adjacent_tables_and_duplicate_after_prose(self):
+        row = RULE.replace("[反例](tests/test_notify.py)", OBS)
+        for tables in (LEGACY + "\n" + INDEX + row, INDEX + row + "\n" + LEGACY):
+            self.put(CHARTER, self.page(tables))
+            self.validate()
+        self.put(CHARTER, self.page(LEGACY + "\n说明\n" + row.replace("#42", "AL-001 · #42")))
+        self.validate("重复编号 AL-001")
+        self.put(CHARTER, self.page(INDEX + row + row.replace("#42 ", "#42   ")))
+        self.validate("重复主题")
+
+    def test_legacy_number_can_also_be_the_table_header(self):
+        split = LEGACY.replace("| 编号与状态 | AL-002 · Avoided |",
+                               "\n| 编号与状态 | AL-002 · Avoided |\n| --- | --- |")
+        self.put(CHARTER, self.page(split))
+        self.validate()
+        self.put(CHARTER, self.page(split.replace("AL-002", "AL-001")))
+        self.validate("重复编号 AL-001")
+        parent = self.parent(split)
+        self.put(CHARTER, self.page(split.replace("删除另确认。", "直接删除。")))
+        self.validate("AL-002", parents=[parent])
+
+    def test_divider_cannot_hide_duplicate_or_malformed_topic(self):
+        row = RULE.replace("[反例](tests/test_notify.py)", OBS)
+        for line, error in ((row.replace("#42", "AL-001 · #42") + "| --- | --- |\n", "重复编号 AL-001"),
+                            (INDEX + row.replace("#42", "AL-X · #42"), "错题"),
+                            (INDEX + row.replace("#42 通知", "#42"), "错题")):
+            with self.subTest(line=line):
+                self.put(CHARTER, self.page(LEGACY + "\n" + line))
+                self.validate(error)
+
+    def test_merge_requires_each_parent_rule_or_explicit_decision(self):
+        left = self.parent(LEGACY)
+        right = self.parent(LEGACY.replace("删除另确认。", "不得自动执行作品。"))
+        for table, lost in ((LEGACY, right), (LEGACY.replace("删除另确认。", "不得自动执行作品。"), left)):
+            self.put(CHARTER, self.page(table))
+            self.validate(f"{lost[:12]}:AL-002", parents=(left, right))
+        merged = LEGACY + f"| AL-003 · #43 作品 | 不得自动执行作品。{OBS} |\n"
+        decision = f"[裁决 {right[:12]}:AL-002](arch/review.md)"
+        self.put(CHARTER, self.page(merged + "\n" + decision))
+        self.put("arch/review.md", "# 裁决\n\n待定\n")
+        self.validate("AL-002", parents=(left, right))
+        self.put("arch/review.md", "原作品红线移到 AL-003，保留原授权边界。")
+        self.put(CHARTER, self.page(merged + "\n" + decision))
+        self.validate(parents=(left, right))
+        self.put(CHARTER, self.page(merged + "\n`" + decision + "`"))
+        self.validate("AL-002", parents=(left, right))
+        self.put(CHARTER, self.page(LEGACY.replace("不得", "必须")))
+        self.validate("AL-001", parents=(left,))
+        self.validate("父版本", parents=("unavailable",))
+
+    def test_merge_ignores_moved_evidence_but_not_new_meaning(self):
+        self.put("arch/notes.md", "通知时序")
+        evidence = "[时序](arch/notes.md)"
+        original = LEGACY + f"| 证据 | {evidence} |\n"
+        parent = self.parent(original)
+        moved = LEGACY.replace("删除另确认。", f"删除另确认。 {evidence}")
+        self.put(CHARTER, self.page(moved))
+        self.validate(parents=(parent,))
+        self.put(CHARTER, self.page(moved.replace("删除另确认。", "删除免确认。")))
+        self.validate("AL-002", parents=(parent,))
+
+    def test_branch_topics_survive_numbering(self):
+        self.put("tests/test_notify.py", "def test_notify(): assert 1\n")
+        parent = self.parent(INDEX + RULE)
+        self.validate("展示编号", parents=(parent,))
+        self.put(CHARTER, self.page(INDEX + RULE.replace("#42", "AL-004 · #42")))
+        self.validate(parents=(parent,))
+        self.put(CHARTER, self.page(INDEX))
+        self.validate("#42 通知", parents=(parent,))
 
     def test_valid_relative_links_and_anchors(self):
         self.put("arch/reviews/a (1).md", "# **决策** A\n\n# 决策 A\n\n<a id=\"x\"></a>\n"
@@ -182,13 +310,19 @@ class Project(unittest.TestCase):
 
 
 class Distribution(unittest.TestCase):
+    def test_symmetry_at_review(self):
+        for path in (SKILL / "SKILL.md", ASSETS / "review-1pager.md"):
+            text = path.read_text(encoding="utf-8")
+            for term in ("入与出的对称性", "消费", "生效", "展示", "修改", "撤回", "关闭", "撤销", "终止", "清理", "失败恢复"):
+                self.assertIn(term, text, path.name)
+
     def test_metadata_and_assets(self):
         skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn('version: "1.0.1"', skill)
+        self.assertIn('version: "1.1.0"', skill)
         self.assertIn("publisher: antu58", skill)
-        self.assertTrue(70 <= len(skill.splitlines()) <= 95)
+        self.assertIn("--parent", skill)
         charter = (ASSETS / CHARTER).read_text(encoding="utf-8")
-        self.assertTrue(60 <= len(charter.splitlines()) <= 150)
+        self.assertIn("补验人", charter)
         goal = charter.split("## 产品目标")[1].split("## 核心信条")[0].strip()
         self.assertTrue(5 <= len(goal.splitlines()) <= 8)
         self.assertNotRegex(goal, r"按钮|接口|API")
@@ -198,7 +332,7 @@ class Distribution(unittest.TestCase):
         for platform in ("claude", "codex"):
             manifest = json.loads((PLUGIN / f".{platform}-plugin/plugin.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["name"], SKILL.name)
-            self.assertEqual(manifest["version"], "1.0.1")
+            self.assertEqual(manifest["version"], "1.1.0")
             self.assertEqual(manifest["author"]["name"], "antu58")
             self.assertEqual(PLUGIN / manifest["skills"] / manifest["name"], SKILL)
 

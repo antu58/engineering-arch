@@ -12,7 +12,7 @@
 
 ## 七条核心铁律
 
-1. **生产—消费闭环**：从 UI、API、表列和提示词追到权威来源与各端实际消费者，检查写而不用、无源推断和口径冲突。
+1. **先查入与出的对称性**。数据有没有实际生效？配置在哪里看、改、撤回？谁能关闭、撤权、清理和恢复？从入口一路查到终点。
 2. **先说不做什么**：列出 Non-Goals，对比不做、复用和新建。
 3. **原生优先**：能直接用底层能力，就不加控制层或常驻提示词。
 4. **边界各有归属**：在有权威信息的可信层校验，业务不重复猜测来源。
@@ -35,7 +35,7 @@ $engineering-arch 只读核查导出任务状态从写入到各端展示的链�
 $engineering-arch 获准初始化架构入口。保留已有规则，按现有决策提炼信条，未证实的历史不写入错题本。
 ```
 
-获准后仅补 [AGENTS.md 的两行指引](skills/engineering-arch/assets/AGENTS.md)，按[一页纸模板](skills/engineering-arch/assets/ARCHITECTURE.md)依次写产品目标（5–8 行北极星承诺）、核心信条（5–7 条带取舍的判断）和架构错题本（附评审触发条件）。具体行为归测试清单与源码，单次需求归任务项验收标准，不把架构页写成 PRD。替换示例，无历史可留空表。仅重大跨模块改动或单向门使用[评审稿](skills/engineering-arch/assets/review-1pager.md)，证据较长再拆[错题详情](skills/engineering-arch/assets/lesson-entry.md)。
+获准后仅补 [AGENTS.md 的两行指引](skills/engineering-arch/assets/AGENTS.md)，按[根页模板](skills/engineering-arch/assets/ARCHITECTURE.md)整理目标、核心取舍与当前红线。旧表可继续使用，新条目只写任务号、主题、红线与反例，合流才编号。无历史可留空表。重大取舍链接[评审稿](skills/engineering-arch/assets/review-1pager.md)或原决策。
 
 ## 离线校验
 
@@ -46,7 +46,7 @@ SKILL_DIR="$HOME/.codex/skills/engineering-arch"
 python3 "${SKILL_DIR:?}/scripts/validate_arch.py" --strict
 ```
 
-只读检查触发指引、产品目标、信条列表、错题字段与重号，以及 `ARCHITECTURE.md` 和 `arch/` 下 Markdown 文档的相对链接与标题锚点。沿用模板的二级标题、单行列表和两列表格。根架构页超过 150 行警告，超过 220 行报错。默认仅错误失败，`--strict` 下警告也失败。信条取舍的措辞仅作提示，不阻断严格校验。结构通过不代表取舍合理或数据真的被使用。
+只读检查触发指引、产品目标、信条、红线编号和本地链接。页长与取舍措辞仅提示。合流时加 `--parent <目标提交> --parent <分支提交>`（可重复），缺失、改号或改义需链接裁决，详见 [Skill](skills/engineering-arch/SKILL.md)。结构通过不能代替用例实跑。
 
 在**本 Skill 仓库根目录**验证模板和校验器：
 
