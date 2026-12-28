@@ -2,13 +2,14 @@
 
 用户填了一个字段，谁保存它，哪一端真正用了它？这个 Agent Skill 从实际调用链核对架构，用一页 `ARCHITECTURE.md` 记录产品目标、项目取舍和已推翻的决策。界面视觉规范仍归 `DESIGN.md`。
 
-## 工程治理铁三角
+## 工程分工
 
 | Skill | 要回答的问题 | 项目入口 |
 | --- | --- | --- |
 | [engineering-arch](skills/engineering-arch/SKILL.md) | 要不要做？哪一层负责？ | `ARCHITECTURE.md` |
 | [engineering-test](https://github.com/antu58/engineering-test) | 哪些需求受影响？如何证明改对了？ | `TESTING.md` |
-| [engineering-ops](https://github.com/antu58/engineering-ops) | 如何受控变更、核验与回退？ | `OPS.md` |
+
+环境、发布与回退以项目的 `OPS.md` 为准。
 
 ## 七条核心铁律
 
