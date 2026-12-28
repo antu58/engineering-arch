@@ -13,6 +13,8 @@ from urllib.parse import unquote
 CHARTER = Path("ARCHITECTURE.md")
 AGENTS = Path("AGENTS.md")
 ARCH = Path("arch")
+LESSONS = ARCH / "lessons"
+MARKDOWN = {".md", ".markdown"}
 FIELDS = ("编号与状态", "原设计设想", "真实代价", "现行红线")
 ITEM = re.compile(r"^(?:[-+*]|\d+[.)])\s+(.+)")
 DECISION = re.compile(r"(AL-\d{3,})\s*·\s*(Superseded|Avoided)")
@@ -24,7 +26,7 @@ DEFINITION = re.compile(r"^\[([^]]+)\]:\s*(<[^>]+>|\S+)")
 REFERENCE = re.compile(r"\[([^]]+)\]\[([^]]*)\]")
 
 
-def rows(text):
+def rows(text, diagrams=False):
     """忽略示例和注释，保留文件行号。"""
     text = re.sub(r"<!--.*?(?:-->|\Z)", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
     fence = ""
@@ -33,6 +35,8 @@ def rows(text):
         if fence:
             if line.startswith(fence) and not line.strip(fence[0]):
                 fence = ""
+            elif diagrams and re.search(r"(?:--+|[=-]>|[←→↔│├└])", line):
+                yield num, "→"
         elif match := re.match(r"^(`{3,}|~{3,})", line):
             fence = match[1]
         elif line:
@@ -82,7 +86,24 @@ def plain(line):
     return re.sub(r"(`+).*?\1", "", line)
 
 
-def parent_page(ref):
+def destination(doc, url):
+    name = unquote(url.strip("<>").split("#")[0].split("?")[0])
+    return Path(os.path.normpath(doc.parent / name)) if name else doc
+
+
+def canonical(doc, value):
+    """跨目录迁移只改变相对写法；比较证据的仓内目标和原锚点。"""
+    def replace(match):
+        url = match[1].strip("<>")
+        if re.match(r"(?:[a-zA-Z][\w+.-]*:|//)", url):
+            return match[0]
+        suffix = url[len(re.split(r"[?#]", url, maxsplit=1)[0]):]
+        start, end = (n - match.start() for n in match.span(1))
+        return match[0][:start] + destination(doc, url).as_posix() + suffix + match[0][end:]
+    return LINK.sub(replace, value)
+
+
+def parent_pages(ref):
     """只读本地提交，缺对象不下载，不用工作树文件代替历史版本。"""
     def git(*args):
         result = subprocess.run(["git", *args], capture_output=True,
@@ -92,12 +113,19 @@ def parent_page(ref):
         return result.stdout.decode("utf-8-sig")
 
     sha = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").strip()
-    return sha[:12], git("cat-file", "blob", f"{sha}:{CHARTER}")
+    files = git("ls-tree", "-rz", "--name-only", sha, "--", str(LESSONS))
+    paths = [Path(name) for name in files.split("\0") if name]
+    return sha[:12], {p: git("cat-file", "blob", f"{sha}:{p}")
+                      for p in [CHARTER, *paths] if p.suffix.lower() in MARKDOWN}
 
 
 class Audit:
     def __init__(self):
         self.errors = []
+        self.warnings = []
+        self.numbers = set()
+        self.lesson_docs = set()
+        self.navigation = set()
         self.rules = {}
         self.proofs = {}
         self.decisions = set()
@@ -113,39 +141,53 @@ class Audit:
                 and re.search(trigger, text.replace("ARCHITECTURE.md", ""), re.I)):
             self.errors.append("AGENTS.md：请写明架构触发条件、加载 engineering-arch 并先读 ARCHITECTURE.md")
 
-    def charter(self, lines, historical=False):
+    def charter(self, text, historical=False):
         sections = {}
         section = None
-        for num, line in lines:
+        for num, line in rows(text, diagrams=True):
             if heading := re.match(r"^##\s+(.+)", line):
-                title = heading[1]
-                section = next((key for key in ("产品目标", "核心信条", "错题本") if key in title), None)
+                title = heading[1].replace("核心架构信条", "核心信条")
+                section = next((key for key in ("产品目标", "系统全景", "模块地图", "核心信条", "错题本")
+                                if key in title), None)
                 if re.search(r"\bTenets\b", title, re.I):
                     section = "核心信条"
                 if section:
                     sections.setdefault(section, [])
-            elif line.startswith("### ") and section != "错题本":
-                section = None
-            elif section:
+            elif section and not line.startswith("### "):
                 sections[section].append((num, line))
-        if "错题本" not in sections:
-            self.errors.append("ARCHITECTURE.md：缺少架构错题本")
-        else:
-            self.lessons(sections["错题本"], historical)
+        self.lessons(CHARTER, sections.get("错题本", []), historical)
         if historical:
             return
-        if not any(meaningful(line) for _, line in sections.get("产品目标", [])):
+        if len(self.numbers) > 5 or len(text.encode("utf-8")) > 8192:
+            self.warnings.append("ARCHITECTURE.md 超过 5 条内联记录或 8 KiB，建议按模块拆至 arch/lessons/")
+        if not any(meaningful(line) and line != "→" for _, line in sections.get("产品目标", [])):
             self.errors.append("ARCHITECTURE.md：缺少产品目标正文")
+        overview = [line for _, line in sections.get("系统全景", [])]
+        legacy = self.numbers and "系统全景" not in sections and "模块地图" not in sections and not LESSONS.exists()
+        if legacy:
+            self.warnings.append("旧版内联错题本：建议补齐系统全景与核心模块地图")
+        elif not any(re.search(r"→|↔|->|=>|←", line) for line in overview):
+            self.errors.append("ARCHITECTURE.md：系统全景须画出核心链路（ASCII 或 Mermaid）")
+        table = [line.strip("|").split("|") for _, line in sections.get("模块地图", []) if "|" in line]
+        if not legacy and not any(
+            len(head) >= 4 and len(head) == len(divider) == len(row)
+            and all(re.fullmatch(r"\s*:?-+:?\s*", cell) for cell in divider)
+            and all(map(meaningful, row[:4]))
+            for head, divider, row in zip(table, table[1:], table[2:])
+        ):
+            self.errors.append("ARCHITECTURE.md：模块地图须有模块、职责、代码路径与边界/错题四列表格及数据")
         tenets = [(num, item[1]) for num, line in sections.get("核心信条", []) if (item := ITEM.match(line))]
         if not tenets:
             self.errors.append("ARCHITECTURE.md：缺少核心信条章节或列表")
         for num, item in tenets:
             if not meaningful(item):
                 self.errors.append(f"{CHARTER}:{num}：信条内容为空或仍是占位符")
+        if "错题本" not in sections and not self.navigation:
+            self.errors.append("ARCHITECTURE.md：缺少架构错题本入口")
 
-    def lessons(self, lines, historical):
+    def lessons(self, doc, lines, historical):
         # 新条目一行即可。兼容旧字段表，其中 Superseded/Avoided 指旧设计，红线仍有效。
-        numbers = set()
+        entries = False
         fields = {}
         header = False
         in_table = False
@@ -153,31 +195,33 @@ class Audit:
         for i, (num, line) in enumerate(lines):
             if not line.startswith("|"):
                 if re.match(r"(?:[-+*]\s+|\d+[.)]\s+)?[*`]*(?:AL-\d+|#\d+)(?:\s|$)", line):
-                    self.errors.append(f"{CHARTER}:{num}：错题未登记到速查表")
+                    self.errors.append(f"{doc}:{num}：错题未登记到速查表")
                 in_table = False
                 continue
             if divider.fullmatch(line):
-                # 旧表可能直接把第一条“编号与状态”用作表头。
-                in_table = in_table or not header
+                # 目录也可用两列表格；仅解析错题表。
+                if i and any(key in lines[i - 1][1] for key in ("字段", "任务与主题", "编号与状态")):
+                    in_table = True
                 header = True
                 continue
             key, _, value = line.strip("|").partition("|")
             key, value = key.strip(" *`"), value.strip()
-            where = f"{CHARTER}:{num}"
+            where = f"{doc}:{num}"
             topic = TOPIC.fullmatch(key)
             if not topic and key.startswith(("AL-", "#")):
                 self.errors.append(f"{where}：错题请用 #任务号 主题，合流后加 AL-NNN · 前缀")
                 continue
             if topic or key == FIELDS[0]:
                 in_table = True
-                self.complete(fields)
+                entries = True
+                self.complete(doc, fields)
                 fields = {}
                 if topic:
                     number, name = topic.groups()
                     name = " ".join(name.split())
                     if name in self.rules:
                         self.errors.append(f"{where}：重复主题 {name}")
-                    rule = self.compact(value, where, historical)
+                    rule = self.compact(doc, value, where, historical)
                     self.rules[name] = (number, rule)
                 else:
                     decision = DECISION.fullmatch(value.strip(" *`"))
@@ -185,31 +229,33 @@ class Audit:
                     if not number:
                         self.errors.append(f"{where}：错题编号与状态须为 AL-NNN · Superseded 或 Avoided")
                     fields[key] = num
-                if number in numbers:
+                if number in self.numbers:
                     self.errors.append(f"{where}：重复编号 {number}")
                 if number:
-                    numbers.add(number)
-            elif not in_table or (key not in FIELDS and i + 1 < len(lines) and divider.fullmatch(lines[i + 1][1])):
+                    self.numbers.add(number)
+            elif (not in_table and key not in FIELDS) or (key not in FIELDS and i + 1 < len(lines) and divider.fullmatch(lines[i + 1][1])):
                 continue
             elif not fields or key not in (*FIELDS, "证据") or key in fields or not meaningful(value):
                 self.errors.append(f"{where}：错题字段缺失、重复、为空或无法识别")
             else:
                 fields[key] = num
                 if key == "现行红线":
-                    self.rules[number] = (number, value)
+                    self.rules[number] = (number, canonical(doc, value))
                 elif key == "证据":
-                    self.proofs[number] = value
-        self.complete(fields)
-        if not header and any(line.startswith("|") for _, line in lines):
-            self.errors.append("ARCHITECTURE.md：错题缺少两列表头")
+                    self.proofs[number] = canonical(doc, value)
+        self.complete(doc, fields)
+        if entries and doc != CHARTER:
+            self.lesson_docs.add(doc)
+        if entries and not header:
+            self.errors.append(f"{doc}：错题缺少两列表头")
 
-    def complete(self, fields):
+    def complete(self, doc, fields):
         if fields:
             for key in FIELDS:
                 if key not in fields:
-                    self.errors.append(f"{CHARTER}:{min(fields.values())}：错题缺少{key}")
+                    self.errors.append(f"{doc}:{min(fields.values())}：错题缺少{key}")
 
-    def compact(self, value, where, historical):
+    def compact(self, doc, value, where, historical):
         rule = LINK.sub(lambda m: "" if m[0].startswith("[反例](") else m[0], value)
         rule = OBSERVE.sub("", rule).strip()
         if not meaningful(rule):
@@ -218,14 +264,13 @@ class Audit:
             visible = plain(value)
             observation = OBSERVE.search(LINK.sub("", visible))
             observed = observation and all(meaningful(v) for v in observation.groups())
-            if not observed and not any(self.test_file(m[1]) for m in LINK.finditer(visible)
+            if not observed and not any(self.test_file(destination(doc, m[1])) for m in LINK.finditer(visible)
                                         if m[0].startswith("[反例](")):
                 self.errors.append(f"{where}：红线须链接本地可执行[反例]，或写清观察点与补验人")
-        return rule
+        return canonical(doc, rule)
 
     @staticmethod
-    def test_file(link):
-        path = Path(unquote(link.strip("<>").split("#")[0]))
+    def test_file(path):
         if not local(path) or not path.is_file():
             return False
         code = path.suffix.lower() in {
@@ -243,9 +288,11 @@ class Audit:
             if not number:
                 self.errors.append(f"合流时为 {key} 分配展示编号")
         for ref in parents:
-            sha, text = parent_page(ref)
+            sha, pages = parent_pages(ref)
             prior = Audit()
-            prior.charter(list(rows(text)), historical=True)
+            prior.charter(pages.pop(CHARTER), historical=True)
+            for doc, text in pages.items():
+                prior.lessons(doc, list(rows(text)), historical=True)
             if prior.errors:
                 self.errors.append(f"父版本 {sha}：{prior.errors[0]}")
                 continue
@@ -265,13 +312,13 @@ class Audit:
         definitions = {m[1].casefold() for _, line in lines if (m := DEFINITION.match(line))}
         for num, line in lines:
             visible = plain(line)
-            if doc == CHARTER:
+            if doc == CHARTER or LESSONS in doc.parents:
                 for match in LINK.finditer(visible):
                     decision = re.match(r"^\[裁决 ([^\]]+)\]", match[0])
                     if decision:
-                        target = Path(unquote(match[1].strip("<>").split("#")[0]))
+                        target = destination(doc, match[1])
                         if (target not in (AGENTS, CHARTER) and local(target) and target.is_file()
-                                and target.suffix.lower() in {".md", ".markdown"}
+                                and target.suffix.lower() in MARKDOWN
                                 and any(meaningful(s) for _, s in rows(target.read_text(encoding="utf-8-sig"))
                                         if not s.startswith("#"))):
                             self.decisions.add(decision[1])
@@ -286,13 +333,15 @@ class Audit:
                 if re.match(r"(?:[a-zA-Z][\w+.-]*:|//)", link):
                     continue
                 url, _, fragment = link.partition("#")
-                name = unquote(url.partition("?")[0])
-                path = Path(os.path.normpath(doc.parent / name)) if name else doc
+                path = destination(doc, url)
+                if doc == CHARTER or (doc == LESSONS / "index.md" and doc in self.navigation):
+                    if LESSONS in path.parents:
+                        self.navigation.add(path)
                 anchor = unquote(fragment)
                 where = f"{doc}:{num}"
                 if not local(path) or not (path.is_file() or path.is_dir()):
                     self.errors.append(f"{where}：链接目标不存在、越界或经过软链：{path}")
-                elif anchor and path.suffix.lower() in {".md", ".markdown"} and anchor not in anchors(path):
+                elif anchor and path.suffix.lower() in MARKDOWN and anchor not in anchors(path):
                     self.errors.append(f"{where}：锚点不存在：{path}#{anchor}")
 
     def document(self, path):
@@ -301,9 +350,11 @@ class Audit:
             return
         text = path.read_text(encoding="utf-8-sig")
         lines = list(rows(text))
-        if path == CHARTER:
-            self.charter(lines)
         self.links(path, lines)
+        if path == CHARTER:
+            self.charter(text)
+        elif LESSONS in path.parents:
+            self.lessons(path, lines, historical=False)
 
     def project(self, parents=()):
         git = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
@@ -312,16 +363,18 @@ class Audit:
             return
         self.agents()
         self.document(CHARTER)
-        if parents:
-            self.merge(parents)
         if ARCH.is_symlink() or (ARCH.exists() and not ARCH.is_dir()):
             self.errors.append("arch/ 必须是普通目录")
             return
         for path in sorted(ARCH.rglob("*")):
             if path.is_symlink():
                 self.errors.append(f"不检查软链：{path}")
-            elif path.suffix.lower() in {".md", ".markdown"}:
+            elif path.suffix.lower() in MARKDOWN:
                 self.document(path)
+        for doc in sorted(self.lesson_docs - self.navigation):
+            self.errors.append(f"{doc}：请从根页或根页链接的 arch/lessons/index.md 导航")
+        if parents:
+            self.merge(parents)
 
 
 def main():
@@ -337,7 +390,9 @@ def main():
         audit.errors.append(f"无法检查项目：{exc}")
     for message in audit.errors:
         print(f"错误：{message}")
-    print(f"汇总：{len(audit.errors)} 个错误，0 个警告")
+    for message in audit.warnings:
+        print(f"警告：{message}")
+    print(f"汇总：{len(audit.errors)} 个错误，{len(audit.warnings)} 个警告")
     return int(bool(audit.errors))
 
 

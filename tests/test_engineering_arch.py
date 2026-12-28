@@ -63,7 +63,7 @@ class Project(unittest.TestCase):
             return subprocess.check_output(["git", *args], cwd=self.root, env=self.env, text=True).strip()
 
         self.put(CHARTER, self.page(table))
-        git("add", CHARTER)
+        git("add", ".")
         git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "parent")
         sha = git("rev-parse", "HEAD")
         git("checkout", "-q", "--orphan", "branch-" + sha[:12])
@@ -77,6 +77,7 @@ class Project(unittest.TestCase):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output = result.stdout
         self.assertNotIn("Traceback", output)
+        self.assertNotIn("Warning:", output)
         self.assertEqual(result.returncode, int(fail is not None), output)
         if fail:
             self.assertIn(fail, output)
@@ -86,6 +87,9 @@ class Project(unittest.TestCase):
         self.assertIn("0 个错误，0 个警告", self.validate())
         for source, folder in [("review-1pager.md", "reviews"), ("lesson-entry.md", "lessons")]:
             self.put(f"arch/{folder}/example.md", (ASSETS / source).read_text(encoding="utf-8"))
+
+        self.validate("导航")
+        self.put(CHARTER, self.charter + "\n[示例](arch/lessons/example.md)\n")
 
         def snapshot():
             return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.root.rglob("*") if p.is_file()}
@@ -115,11 +119,75 @@ class Project(unittest.TestCase):
                 self.validate("触发条件")
 
     def test_layout_and_count_do_not_decide_a_review(self):
-        goal, rest = self.charter.split("## 产品目标")
-        _, history = rest.split("## 架构错题本")
-        self.put(CHARTER, goal + "## 核心信条\n- 断网时显示上次结果。\n"
-                 "## 产品目标\n跨设备继续导出。\n## 架构错题本" + history + "\n" * 160)
+        first, rest = self.charter.split("## 核心信条")
+        self.put(CHARTER, first + "## 核心信条\n- 断网时显示上次结果。\n"
+                 "## 架构错题本" + rest.split("## 架构错题本")[1] + "\n" * 160)
         self.validate()
+
+    def test_overview_and_map_need_content(self):
+        for section, body in (("系统全景", "只有口号。"), ("模块地图", "| 模块 | 职责 | 代码 | 边界 |\n|---|---|---|---|")):
+            page = re.sub(r"## [^\n]*" + section + r".*?(?=\n## )", "## " + section + "\n" + body,
+                          self.charter, flags=re.S)
+            self.put(CHARTER, page)
+            self.validate(section)
+
+    def test_external_lessons_and_global_numbers(self):
+        self.put(CHARTER, self.page("[索引](arch/lessons/index.md)"))
+        self.put("arch/lessons/index.md", "| 域 | 记录 |\n|--|--|\n| 消息 | [通知](chat.md) |\n| 任务 | [任务](tasks.md) |")
+        rule = INDEX + RULE.replace("#42", "AL-003 · #42").replace("(tests/", "(../../tests/")
+        self.put("arch/lessons/chat.md", rule)
+        self.put("arch/lessons/tasks.md", LEGACY)
+        self.validate("补验人")
+        self.put("tests/test_notify.py", "assert True")
+        self.validate()
+        self.put("arch/lessons/chat.md", rule.replace("003", "002"))
+        self.validate("重复编号 AL-002")
+        self.put("arch/lessons/chat.md", rule)
+        self.put("arch/lessons/tasks.md", LEGACY.split("| 真实代价")[0])
+        self.validate("tasks.md:3")
+        self.put("arch/lessons/tasks.md", LEGACY)
+        self.put(CHARTER, self.page(LEGACY + "[索引](arch/lessons/index.md)"))
+        self.validate("重复编号 AL-001")
+
+    def test_external_parent_and_relative_proof(self):
+        self.put("tests/test_notify.py", "assert True")
+        rule = INDEX + RULE.replace("#42", "AL-003 · #42")
+        original = self.parent(rule)
+        link = "[通知](arch/lessons/chat.md)"
+        self.put("arch/lessons/chat.md", rule.replace("(tests/", "(../../tests/"))
+        split = self.parent(link)
+        self.validate(parents=[original, split])
+        self.put(CHARTER, self.page(""))
+        (self.root / "arch/lessons/chat.md").unlink()
+        self.validate(f"{split[:12]}:#42 通知", parents=[split])
+
+    def test_legacy_root_migration_and_mixed_table_navigation(self):
+        old = "## 产品目标\n跨设备查看导出。\n## 核心信条\n- 保留终态。\n## 架构错题本\n" + LEGACY
+        self.put(CHARTER, old)
+        self.assertIn("建议补齐", self.validate())
+        self.put(CHARTER, old.replace(LEGACY, ""))
+        self.validate("系统全景")
+        self.put(CHARTER, self.page("").replace("## 架构错题本", "[通知](arch/lessons/chat.md)"))
+        self.put("arch/lessons/chat.md", LEGACY)
+        self.validate()
+
+    def test_external_legacy_relocation_does_not_hide_changed_links(self):
+        self.put("arch/doc.md", "# 详情")
+        self.put("arch/other.md", "# 详情")
+        parent = self.parent(LEGACY.replace("删除另确认。", "删除另确认。[证据](arch/doc.md#详情)"))
+        self.put(CHARTER, self.page("[通知](arch/lessons/chat.md)"))
+        migrated = LEGACY.replace("删除另确认。", "删除另确认。[证据](../doc.md#详情)")
+        self.put("arch/lessons/chat.md", migrated)
+        self.validate(parents=[parent])
+        self.put("arch/lessons/chat.md", migrated.replace("doc.md", "other.md"))
+        self.validate("改义", parents=[parent])
+
+    def test_budget_is_advisory(self):
+        rows = "".join(LEGACY.replace("AL-00", f"AL-{i}0") for i in range(3))
+        self.put(CHARTER, self.page(rows))
+        self.assertIn("arch/lessons/", self.validate())
+        self.put(CHARTER, self.page("大" * 4096))
+        self.assertIn("1 个警告", self.validate())
 
     def test_product_goal_required(self):
         for goal in ("", "## 产品目标\n", "## 产品目标\n<!-- 待定 -->\n", "## 产品目标\n```\n示例\n```\n"):

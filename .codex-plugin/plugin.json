@@ -1,6 +1,6 @@
 {
   "name": "engineering-arch",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Architecture governance with project tenets, producer-consumer audits, one-way door reviews and lessons from superseded or avoided decisions.",
   "author": {
     "name": "antu58",
@@ -13,8 +13,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "工程架构",
-    "shortDescription": "核查数据生产与消费链路，明确架构取舍，用一页纸记录项目信条和已推翻的决策",
-    "longDescription": "维护 ARCHITECTURE.md 的产品目标、核心信条与架构错题本。按七条铁律核查生产与消费链路，对照原生能力评审不可逆改动，明确失败、取消与版本兼容语义。",
+    "shortDescription": "用一页架构图与模块地图核查数据链路、项目取舍和分域错题",
+    "longDescription": "维护 ARCHITECTURE.md 的产品目标、系统全景、模块地图与核心信条，按模块维护错题本。按七条铁律核查生产与消费链路，对照原生能力评审不可逆改动，明确失败、取消与版本兼容语义。",
     "developerName": "antu58",
     "category": "Productivity",
     "capabilities": ["Read", "Write"],
